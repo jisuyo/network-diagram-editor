@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>네트워크 구성도 에디터 Pro</title>
+<style>
+:root {
+  --bg: #0f1117;
+  --surface: #161922;
+  --surface-2: #1e2230;
+  --border: #2a3042;
+  --text: #e8eaed;
+  --text-muted: #8b92a5;
+  --primary: #4c8dff;
+  --primary-hover: #6ba0ff;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --radius: 8px;
+  --shadow: 0 4px 16px rgba(0,0,0,.35);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+}
+html.light {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --border: #d8dde6;
+  --text: #1a1d24;
+  --text-muted: #5c6370;
+  --primary: #2563eb;
+  --shadow: 0 2px 12px rgba(0,0,0,.08);
+}
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:var(--font); font-size:14px; overflow:hidden; }
+button, input, select { font-family:inherit; color:inherit; }
+button { cursor:pointer; border:none; background:transparent; }
+
+/* Layout */
+.app { display:flex; height:100%; }
+.sidebar { width:260px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; }
+.sidebar-head { padding:14px 16px; border-bottom:1px solid var(--border); font-weight:600; font-size:15px; display:flex; align-items:center; justify-content:space-between; }
+.palette { flex:1; overflow-y:auto; padding:10px; }
+.palette-cat { margin-bottom:14px; }
+.palette-cat-title { font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:var(--text-muted); margin:6px 4px 8px; }
+.palette-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.palette-item { display:flex; flex-direction:column; align-items:center; gap:4px; padding:8px 4px; border-radius:var(--radius); border:1px solid transparent; background:var(--surface-2); transition:all .12s; }
+.palette-item:hover { border-color:var(--primary); background:var(--surface); }
+.palette-item svg { width:36px; height:24px; }
+.palette-item span { font-size:11px; text-align:center; line-height:1.2; }
+
+.main { flex:1; display:flex; flex-direction:column; min-width:0; }
+.toolbar { height:48px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:6px; padding:0 12px; flex-shrink:0; }
+.tool-btn { height:32px; padding:0 10px; border-radius:6px; display:inline-flex; align-items:center; gap:6px; font-size:13px; border:1px solid transparent; }
+.tool-btn:hover { background:var(--surface-2); }
+.tool-btn.active { background:var(--primary); color:#fff; }
+.tool-sep { width:1px; height:20px; background:var(--border); margin:0 4px; }
+.spacer { flex:1; }
+
+.canvas-wrap { flex:1; position:relative; overflow:hidden; background:var(--bg); }
+.canvas-wrap svg { width:100%; height:100%; display:block; }
+.grid-bg { background-image: radial-gradient(circle, var(--border) 1px, transparent 1px); background-size:20px 20px; }
+
+.status { height:28px; background:var(--surface); border-top:1px solid var(--border); display:flex; align-items:center; padding:0 12px; font-size:12px; color:var(--text-muted); gap:12px; flex-shrink:0; }
+
+/* Nodes & Links */
+.node-group { cursor:move; }
+.node-group:hover rect, .node-group:hover path { filter:brightness(1.08); }
+.node-selected rect, .node-selected path { stroke:var(--primary) !important; stroke-width:2.5px !important; }
+.node-group.connect-source rect, .node-group.connect-source path { stroke:var(--warning) !important; stroke-width:3px !important; }
+.port-dot { cursor:crosshair; }
+.port-dot:hover { r:6; }
+.link-visible { stroke-linecap:round; stroke-linejoin:round; }
+.link-hit { stroke:transparent; stroke-width:14; cursor:pointer; }
+
+/* Inspector */
+.inspector { width:280px; background:var(--surface); border-left:1px solid var(--border); display:flex; flex-direction:column; flex-shrink:0; }
+.inspector-head { padding:12px 16px; border-bottom:1px solid var(--border); font-weight:600; }
+.inspector-body { flex:1; overflow-y:auto; padding:12px 16px; }
+.prop-row { margin-bottom:10px; }
+.prop-label { font-size:11px; color:var(--text-muted); margin-bottom:3px; }
+.prop-input { width:100%; height:30px; padding:0 8px; border-radius:6px; border:1px solid var(--border); background:var(--bg); }
+
+/* Theme toggle */
+.theme-btn { width:32px; height:32px; border-radius:6px; display:flex; align-items:center; justify-content:center; }
+.theme-btn:hover { background:var(--surface-2); }
+
+@media (max-width: 900px) {
+  .sidebar { width:200px; }
+  .inspector { width:220px; }
+  .palette-grid { grid-template-columns:1fr; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar / Palette -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      장비
+      <button id="btnTheme" class="theme-btn" title="테마 전환">◐</button>
+    </div>
+    <div class="palette" id="palette"></div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <header class="toolbar">
+      <button class="tool-btn active" data-tool="select" title="선택/이동 (V)">선택</button>
+      <button class="tool-btn" data-tool="connect" title="연결 (C)">연결</button>
+      <button class="tool-btn" data-tool="pan" title="화면 이동 (H)">이동</button>
+      <div class="tool-sep"></div>
+      <select id="cableType" class="tool-btn" style="height:32px;padding:0 8px;">
+        <option value="utp">UTP</option>
+        <option value="fiber">광케이블</option>
+        <option value="trunk">트렁크</option>
+        <option value="poe">PoE</option>
+      </select>
+      <div class="tool-sep"></div>
+      <button class="tool-btn" id="btnUndo" title="실행 취소">↶</button>
+      <button class="tool-btn" id="btnRedo" title="다시 실행">↷</button>
+      <div class="spacer"></div>
+      <button class="tool-btn" id="btnClear">초기화</button>
+      <button class="tool-btn" id="btnExport">내보내기</button>
+    </header>
+
+    <div class="canvas-wrap grid-bg" id="canvasWrap">
+      <svg id="svg" viewBox="0 0 1200 800">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 1 1 L 9 5 L 1 9 z" fill="currentColor"/>
+          </marker>
+        </defs>
+        <g id="links"></g>
+        <g id="nodes"></g>
+      </svg>
+    </div>
+
+    <div class="status">
+      <span id="statusText">준비됨</span>
+      <span id="nodeCount">장비 0</span>
+      <span id="linkCount">선 0</span>
+    </div>
+  </div>
+
+  <!-- Inspector -->
+  <aside class="inspector">
+    <div class="inspector-head">속성</div>
+    <div class="inspector-body" id="inspector">
+      <p style="color:var(--text-muted);font-size:13px;">장비를 선택하면 속성이 표시됩니다.</p>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const DEVICES = [
+    { type:'l3_switch', name:'L3 스위치', cat:'스위치', ports:24, color:'#4c8dff' },
+    { type:'l2_switch', name:'L2 스위치', cat:'스위치', ports:24, color:'#4c8dff' },
+    { type:'poe_switch', name:'PoE 스위치', cat:'스위치', ports:16, color:'#34d399' },
+    { type:'hub', name:'허브', cat:'스위치', ports:8, color:'#8b92a5' },
+    { type:'router', name:'라우터', cat:'네트워크', color:'#4c8dff' },
+    { type:'firewall', name:'방화벽', cat:'네트워크', color:'#f87171' },
+    { type:'server', name:'서버', cat:'단말', color:'#a78bfa' },
+    { type:'pc', name:'PC', cat:'단말', color:'#60a5fa' },
+    { type:'phone', name:'IP 전화', cat:'단말', color:'#fbbf24' },
+    { type:'ap', name:'무선 AP', cat:'단말', color:'#34d399' },
+    { type:'single_port', name:'1포트', cat:'단말', ports:1, color:'#4c8dff' },
+    { type:'cloud', name:'인터넷/WAN', cat:'기타', color:'#38bdf8' },
+    { type:'note', name:'메모', cat:'기타', color:'#fbbf24' },
+  ];
+
+  let nodes = [];
+  let links = [];
+  let nextId = 1;
+  let selectedId = null;
+  let tool = 'select';
+  let connectFrom = null;
+  let history = [];
+  let historyIndex = -1;
+
+  const svg = document.getElementById('svg');
+  const nodesG = document.getElementById('nodes');
+  const linksG = document.getElementById('links');
+  const paletteEl = document.getElementById('palette');
+  const inspector = document.getElementById('inspector');
+  const statusText = document.getElementById('statusText');
+
+  // ---- Palette ----
+  function renderPalette() {
+    const cats = {};
+    DEVICES.forEach(d => {
+      if (!cats[d.cat]) cats[d.cat] = [];
+      cats[d.cat].push(d);
+    });
+    paletteEl.innerHTML = Object.entries(cats).map(([cat, items]) => `
+      <div class="palette-cat">
+        <div class="palette-cat-title">${cat}</div>
+        <div class="palette-grid">
+          ${items.map(d => `
+            <button class="palette-item" draggable="true" data-type="${d.type}" title="${d.name}">
+              ${iconSvg(d.type, d.color)}
+              <span>${d.name}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+
+    paletteEl.querySelectorAll('.palette-item').forEach(btn => {
+      btn.addEventListener('click', () => addNode(btn.dataset.type, 200, 200));
+      btn.addEventListener('dragstart', e => {
+        e.dataTransfer.setData('type', btn.dataset.type);
+      });
+    });
+  }
+
+  function iconSvg(type, color) {
+    const c = color || 'var(--primary)';
+    if (type.includes('switch') || type === 'hub') {
+      return `<svg viewBox="-40 -24 80 48"><rect x="-32" y="-16" width="64" height="32" rx="4" fill="none" stroke="${c}" stroke-width="2"/><rect x="-26" y="2" width="40" height="10" rx="1" fill="${c}" opacity=".25"/></svg>`;
+    }
+    if (type === 'single_port') {
+      return `<svg viewBox="-24 -16 48 32"><rect x="-18" y="-12" width="36" height="24" rx="3" fill="none" stroke="${c}" stroke-width="2"/><rect x="8" y="-5" width="6" height="10" rx="1" fill="${c}"/><circle cx="-6" cy="0" r="2" fill="${c}"/></svg>`;
+    }
+    if (type === 'cloud') {
+      return `<svg viewBox="-28 -18 56 36"><path d="M-18 10h32a8 8 0 0 0 1-15.8A12 12 0 0 0 -4 -8a10 10 0 0 0 -10 8A7 7 0 0 0 -18 10z" fill="none" stroke="${c}" stroke-width="2"/></svg>`;
+    }
+    if (type === 'router' || type === 'firewall') {
+      return `<svg viewBox="-24 -18 48 36"><rect x="-18" y="-12" width="36" height="24" rx="3" fill="none" stroke="${c}" stroke-width="2"/><path d="M-8 -4h8M0 -8v8" stroke="${c}" stroke-width="1.5"/></svg>`;
+    }
+    return `<svg viewBox="-22 -16 44 32"><rect x="-16" y="-12" width="32" height="24" rx="3" fill="none" stroke="${c}" stroke-width="2"/></svg>`;
+  }
+
+  // ---- Nodes ----
+  function addNode(type, x, y) {
+    const def = DEVICES.find(d => d.type === type) || DEVICES[0];
+    const node = {
+      id: 'n' + (nextId++),
+      type,
+      label: def.name,
+      sub: '',
+      x, y,
+      color: def.color,
+      ports: def.ports || 4
+    };
+    nodes.push(node);
+    pushHistory();
+    render();
+    selectNode(node.id);
+    statusText.textContent = `${def.name} 추가됨`;
+  }
+
+  function render() {
+    nodesG.innerHTML = nodes.map(n => {
+      const sel = n.id === selectedId ? ' node-selected' : '';
+      return `<g class="node-group${sel}" data-id="${n.id}" transform="translate(${n.x},${n.y})">
+        ${nodeShape(n)}
+        <text x="0" y="28" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text)">${esc(n.label)}</text>
+        ${n.sub ? `<text x="0" y="42" text-anchor="middle" font-size="11" fill="var(--text-muted)">${esc(n.sub)}</text>` : ''}
+        <circle class="port-dot" data-side="top" cx="0" cy="-22" r="5.5" fill="var(--surface)" stroke="var(--primary)" stroke-width="2"/>
+        <circle class="port-dot" data-side="right" cx="22" cy="0" r="5.5" fill="var(--surface)" stroke="var(--primary)" stroke-width="2"/>
+        <circle class="port-dot" data-side="bottom" cx="0" cy="22" r="5.5" fill="var(--surface)" stroke="var(--primary)" stroke-width="2"/>
+        <circle class="port-dot" data-side="left" cx="-22" cy="0" r="5.5" fill="var(--surface)" stroke="var(--primary)" stroke-width="2"/>
+      </g>`;
+    }).join('');
+
+    linksG.innerHTML = links.map(l => {
+      const a = nodes.find(n => n.id === l.from);
+      const b = nodes.find(n => n.id === l.to);
+      if (!a || !b) return '';
+      const color = l.color || 'var(--primary)';
+      return `<g class="link-group" data-id="${l.id}">
+        <path class="link-hit" d="M${a.x} ${a.y} L${b.x} ${b.y}"/>
+        <path class="link-visible" d="M${a.x} ${a.y} L${b.x} ${b.y}" fill="none" stroke="${color}" stroke-width="2.5" marker-end="url(#arrow)"/>
+      </g>`;
+    }).join('');
+
+    document.getElementById('nodeCount').textContent = `장비 ${nodes.length}`;
+    document.getElementById('linkCount').textContent = `선 ${links.length}`;
+    bindNodeEvents();
+  }
+
+  function nodeShape(n) {
+    const c = n.color || 'var(--primary)';
+    if (n.type === 'cloud') {
+      return `<path d="M-20 8h36a9 9 0 0 0 1-17.5A13 13 0 0 0 -6 -10a11 11 0 0 0 -11 9A8 8 0 0 0 -20 8z" fill="var(--surface)" stroke="${c}" stroke-width="2"/>`;
+    }
+    if (n.type === 'single_port') {
+      return `<rect x="-18" y="-14" width="36" height="28" rx="3" fill="var(--surface)" stroke="${c}" stroke-width="2"/>
+              <rect x="10" y="-5" width="6" height="10" rx="1" fill="${c}"/>`;
+    }
+    return `<rect x="-28" y="-16" width="56" height="32" rx="4" fill="var(--surface)" stroke="${c}" stroke-width="2"/>`;
+  }
+
+  function esc(s) { return String(s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+  // ---- Interaction ----
+  let dragging = null;
+  let dragOff = {x:0,y:0};
+
+  function bindNodeEvents() {
+    nodesG.querySelectorAll('.node-group').forEach(g => {
+      g.addEventListener('pointerdown', e => {
+        if (tool === 'connect') return;
+        e.stopPropagation();
+        const id = g.dataset.id;
+        selectNode(id);
+        const pt = svgPoint(e);
+        const n = nodes.find(x => x.id === id);
+        dragging = n;
+        dragOff = { x: pt.x - n.x, y: pt.y - n.y };
+      });
+    });
+    nodesG.querySelectorAll('.port-dot').forEach(dot => {
+      dot.addEventListener('pointerdown', e => {
+        if (tool !== 'connect') return;
+        e.stopPropagation();
+        const id = dot.closest('.node-group').dataset.id;
+        if (!connectFrom) {
+          connectFrom = id;
+          statusText.textContent = '연결할 대상 포트를 클릭하세요';
+          document.querySelectorAll('.node-group').forEach(g => g.classList.remove('connect-source'));
+          document.querySelector(`.node-group[data-id="${id}"]`)?.classList.add('connect-source');
+        } else if (connectFrom !== id) {
+          links.push({ id:'l'+(nextId++), from:connectFrom, to:id, color: document.getElementById('cableType').value === 'fiber' ? '#fbbf24' : 'var(--primary)' });
+          connectFrom = null;
+          pushHistory();
+          render();
+          statusText.textContent = '연결됨';
+        }
+      });
+    });
+  }
+
+  svg.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const pt = svgPoint(e);
+    dragging.x = Math.round(pt.x - dragOff.x);
+    dragging.y = Math.round(pt.y - dragOff.y);
+    render();
+  });
+  window.addEventListener('pointerup', () => {
+    if (dragging) {
+      pushHistory();
+      dragging = null;
+    }
+  });
+
+  document.getElementById('canvasWrap').addEventListener('dragover', e => e.preventDefault());
+  document.getElementById('canvasWrap').addEventListener('drop', e => {
+    e.preventDefault();
+    const type = e.dataTransfer.getData('type');
+    if (!type) return;
+    const pt = svgPoint(e);
+    addNode(type, pt.x, pt.y);
+  });
+
+  function svgPoint(e) {
+    const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    return {
+      x: (e.clientX - rect.left) / rect.width * vb.width,
+      y: (e.clientY - rect.top) / rect.height * vb.height
+    };
+  }
+
+  function selectNode(id) {
+    selectedId = id;
+    render();
+    const n = nodes.find(x => x.id === id);
+    if (!n) { inspector.innerHTML = '<p style="color:var(--text-muted)">선택 없음</p>'; return; }
+    inspector.innerHTML = `
+      <div class="prop-row"><div class="prop-label">이름</div><input class="prop-input" id="inpLabel" value="${esc(n.label)}"></div>
+      <div class="prop-row"><div class="prop-label">보조 설명</div><input class="prop-input" id="inpSub" value="${esc(n.sub)}"></div>
+      <div class="prop-row"><div class="prop-label">색상</div><input type="color" id="inpColor" value="${n.color}"></div>
+      <button class="tool-btn" id="btnDel" style="width:100%;margin-top:8px;border:1px solid var(--error);color:var(--error);">삭제</button>
+    `;
+    document.getElementById('inpLabel').oninput = e => { n.label = e.target.value; render(); };
+    document.getElementById('inpSub').oninput = e => { n.sub = e.target.value; render(); };
+    document.getElementById('inpColor').oninput = e => { n.color = e.target.value; render(); };
+    document.getElementById('btnDel').onclick = () => {
+      nodes = nodes.filter(x => x.id !== id);
+      links = links.filter(l => l.from !== id && l.to !== id);
+      selectedId = null;
+      pushHistory();
+      render();
+      inspector.innerHTML = '<p style="color:var(--text-muted)">삭제됨</p>';
+    };
+  }
+
+  // ---- Tools ----
+  document.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+    btn.onclick = () => {
+      tool = btn.dataset.tool;
+      document.querySelectorAll('.tool-btn[data-tool]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      connectFrom = null;
+      statusText.textContent = tool === 'connect' ? '연결 모드: 포트(작은 원)를 클릭하세요' : tool === 'pan' ? '이동 모드' : '선택 모드';
+    };
+  });
+
+  // ---- History ----
+  function pushHistory() {
+    history = history.slice(0, historyIndex + 1);
+    history.push(JSON.stringify({nodes, links, nextId}));
+    historyIndex++;
+    if (history.length > 40) { history.shift(); historyIndex--; }
+  }
+  function restore() {
+    if (historyIndex < 0) return;
+    const s = JSON.parse(history[historyIndex]);
+    nodes = s.nodes; links = s.links; nextId = s.nextId;
+    render();
+  }
+  document.getElementById('btnUndo').onclick = () => { if (historyIndex > 0) { historyIndex--; restore(); } };
+  document.getElementById('btnRedo').onclick = () => { if (historyIndex < history.length-1) { historyIndex++; restore(); } };
+
+  document.getElementById('btnClear').onclick = () => {
+    if (confirm('모두 지우시겠습니까?')) {
+      nodes = []; links = []; selectedId = null; nextId = 1;
+      pushHistory(); render(); inspector.innerHTML = '<p style="color:var(--text-muted)">초기화됨</p>';
+    }
+  };
+
+  document.getElementById('btnExport').onclick = () => {
+    const data = JSON.stringify({ nodes, links }, null, 2);
+    const blob = new Blob([data], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'network-diagram.json';
+    a.click();
+  };
+
+  // Theme
+  document.getElementById('btnTheme').onclick = () => {
+    document.documentElement.classList.toggle('light');
+    document.documentElement.classList.toggle('dark');
+  };
+
+  // Init
+  renderPalette();
+  // Sample diagram
+  function makeNode(type, x, y, label, sub) {
+    const def = DEVICES.find(d => d.type === type) || DEVICES[0];
+    const node = { id:'n'+(nextId++), type, label:label||def.name, sub:sub||'', x, y, color:def.color, ports:def.ports||4 };
+    nodes.push(node);
+    return node;
+  }
+  const n1 = makeNode('cloud', 180, 120, '인터넷', 'ISP');
+  const n2 = makeNode('firewall', 180, 260, '방화벽', 'UTM');
+  const n3 = makeNode('l3_switch', 420, 260, '코어 L3', '192.168.1.1');
+  const n4 = makeNode('l2_switch', 660, 180, 'L2 스위치', '사무실');
+  const n5 = makeNode('pc', 660, 360, '업무 PC', 'DHCP');
+  const n6 = makeNode('single_port', 420, 420, '1포트', '모듈');
+  links.push(
+    { id:'l1', from:n1.id, to:n2.id, color:'var(--primary)' },
+    { id:'l2', from:n2.id, to:n3.id, color:'var(--primary)' },
+    { id:'l3', from:n3.id, to:n4.id, color:'#fbbf24' },
+    { id:'l4', from:n3.id, to:n5.id, color:'var(--primary)' },
+    { id:'l5', from:n3.id, to:n6.id, color:'var(--success)' }
+  );
+  pushHistory();
+  render();
+  statusText.textContent = '샘플 도면이 로드되었습니다. 장비를 클릭하거나 드래그해 보세요.';
+})();
+</script>
+</body>
+</html>
